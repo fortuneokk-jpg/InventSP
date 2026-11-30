@@ -65,6 +65,7 @@ main{padding:0;gap:12px;display:block}.card{border:0;border-radius:0}
 h1{font-size:22px}table{min-width:0;font-size:12px}th,td{padding:8px 10px!important}tr{break-inside:avoid}
 .inv th:last-child,.inv td:last-child{display:none}
 .card:has(.sec h2){display:block}}
+.lvl{padding:4px 16px 18px;display:flex;flex-direction:column;gap:18px}.lvl .top2{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}.lvl .top2 b{font-size:15px}.lvl .top2 span{font-size:13px;color:#4A5B54}.track{position:relative;height:16px;border-radius:999px;background:#E6ECE8;overflow:hidden}.fill{position:absolute;inset:0 auto 0 0;border-radius:999px;transition:width .4s}.mark{position:absolute;top:0;bottom:0;width:2px;background:#12201B;opacity:.55}
 .empty{padding:16px;color:#4A5B54;font-size:14px}
 #toast{position:fixed;right:20px;bottom:20px;max-width:360px;padding:14px 18px;border-radius:12px;color:#fff;font-weight:600;font-size:15px;display:none;z-index:9}
 .lines{display:flex;flex-direction:column;gap:10px}
@@ -204,15 +205,19 @@ async function home(){
   const name=S.p.full_name||S.p.email.split('@')[0],h=new Date().getHours();
   const site=sel(siteOpts(true),S.p.site_id||'');
   const k=['Total items','Low stock','Out of stock','Transfers pending','Devices out'].map((t,i)=>el('div',{class:'card kpi'},el('div',{},t),el('div',{style:i==1?'color:#9A5300':i==2?'color:#B42318':''},'–')));
-  const na=el('div',{class:'pad'}),mv=el('div',{});
+  const na=el('div',{class:'pad'}),mv=el('div',{}),lv=el('div',{class:'lvl'});
   V.replaceChildren(
     head((h<12?'Good morning, ':h<18?'Good afternoon, ':'Good evening, ')+name,'Here is what is happening across your sites today.',site),
     el('section',{class:'grid'},[['Issue devices','Send handhelds out with marshals','#/devices'],['Receive stock','Add items coming in','#/stock'],['Issue stock','Record items going out','#/stock'],['New transfer','Move stock between sites','#/transfers'],['Start a count','Scan and reconcile','#/counts']].map(a=>el('a',{href:a[2],class:'card qa'},el('b',{},a[0]),el('span',{},a[1])))),
     el('section',{class:'grid'},k),
+    el('section',{class:'card'},el('div',{class:'sec'},el('h2',{},'Stock levels'),el('a',{href:'#/inventory',style:'font-weight:700;color:#046A4E;font-size:14px'},'Inventory')),lv),
     el('div',{class:'cols'},el('section',{class:'card',style:'flex:2 1 520px;min-width:0'},el('div',{class:'sec'},el('h2',{},'Recent movements'),el('a',{href:'#/reports',style:'font-weight:700;color:#046A4E;font-size:14px'},'All reports')),mv),el('section',{class:'card',style:'flex:1 1 300px;min-width:0'},el('div',{class:'sec'},el('h2',{},'Needs attention')),na)));
   const load=async()=>{const s=site.value||null;
     const [a,b,c,dv]=await Promise.all([S.db.rpc('dashboard_summary',{p_site:s}),S.db.rpc('needs_attention',{p_site:s}),S.db.from('recent_movements').select('*').order('created_at',{ascending:false}).limit(8),S.db.from('device_status').select('device_id',{count:'exact',head:true}).eq('is_out',true)]);
     k[4].lastChild.textContent=dv.count??0;
+    const li=ok(await S.db.from('items').select('name,unit,reorder_level,stock_levels(quantity,site_id)').eq('item_type','consumable').eq('is_active',true).order('name'));
+    lv.replaceChildren(...(li.length?li.map(i=>{const q=i.stock_levels.filter(x=>!s||x.site_id===s).reduce((a,x)=>a+x.quantity,0),rl=i.reorder_level||0,scale=Math.max(q,rl*2,1),pct=Math.min(100,q/scale*100),col=q===0?'#B42318':(rl>0&&q<=rl)?'#E08A00':'#0A7C5D',txt=q===0?'Out of stock':(rl>0&&q<=rl)?'Low, time to reorder':'Healthy';
+      return el('div',{},el('div',{class:'top2'},el('b',{},i.name),el('span',{},q.toLocaleString()+' '+i.unit+' on hand'+(rl>0?' · reorder at '+rl:'')+' · ',el('b',{style:'color:'+col},txt))),el('div',{class:'track',role:'img','aria-label':i.name+': '+q+' on hand'},el('div',{class:'fill',style:'width:'+pct+'%;background:'+col}),rl>0?el('div',{class:'mark',style:'left:'+(rl/scale*100)+'%',title:'Reorder level'}):''))}):[el('div',{class:'empty'},'No stocked items yet. Mark an item as "Stocked" in Inventory to track its level here.')]));
     const r=ok(a)[0]||{};[r.total_items,r.low_stock,r.out_of_stock,r.transfers_pending].forEach((v,i)=>k[i].lastChild.textContent=v??0);
     const n=ok(b);na.replaceChildren(...(n.length?n.slice(0,6).map(i=>el('div',{class:'alert '+i.status},el('b',{},i.name),el('i',{},i.status==='out'?'Out of stock':'Low: '+i.quantity+' left'))):[el('div',{class:'empty'},'Nothing needs attention right now.')]));
     mv.replaceChildren(tbl(['Item','Type','Qty','Site','By','When'],ok(c).map(x=>[x.item_name,TYPES[x.type]||x.type,x.quantity,x.site_name,x.created_by_name||'',fmt(x.created_at)]),'No movements yet.'))};
